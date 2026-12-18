@@ -1,25 +1,153 @@
 # Splatter — Smart Video to 3D Gaussian Splat (Windows & Blender)
 
-Splatter is a Windows desktop application that converts a handheld or orbital video into a **high-quality, Blender-ready 3D Gaussian Splat (`.ply`)**.
+**Splatter** is a Windows desktop application and CLI that converts handheld or orbital video into a **high-quality, Blender-ready 3D Gaussian Splat (`.ply`)**.
+
+It automates the entire photogrammetry-to-3DGS workflow—smart keyframe filtering, camera tracking, Gaussian splat training, floater cleanup, and Blender Z-up coordinate alignment—behind a clean dark-mode Windows UI.
+
+---
 
 ## Features
-- **Smart Keyframe Extraction**: Analyzes video frames with Laplacian sharpness scoring and motion-delta filtering to reject motion blur and duplicate still frames.
-- **Automated Camera Tracking (COLMAP)**: Automatically runs SIFT feature extraction, sequential/exhaustive matching, and sparse 3D reconstruction.
-- **Cross-GPU 3DGS Training (Brush)**: Uses [Brush](https://github.com/ArthurBrussee/brush) (Rust + WebGPU) so training works on **NVIDIA, AMD, Intel, or CPU** without requiring a CUDA toolkit installation.
-- **1-Click Tool Setup**: Automatically detects your hardware and downloads the right Windows binaries for `colmap` (CUDA or No-CUDA) and `brush` into `tools/`.
-- **Blender HQ Post-Processing**:
-  - Prunes NaNs, ultra-low-opacity floaters, and spatial outliers.
-  - Rotates coordinates and quaternions from COLMAP (Y-down, Z-forward) to **Blender Z-Up, Y-forward**.
-  - Centers the splat at `(0, 0, 0)`.
-  - Generates a standalone `*_import_blender.py` script that imports the `.ply` with true colors into Blender 3.6+/4.x with zero add-ons required, while remaining 100% compatible with **Kiri Engine 3DGS Render** and **3DGS Blender Add-on**.
 
-## Quick Start (Windows)
-1. Double-click `launch_splatter.bat` (or run `.venv\Scripts\python.exe main.py`).
-2. Click **Setup / Download Tools** if `colmap` or `brush` are not yet installed.
-3. Select your input video, choose a Quality Preset, and click **Convert to 3D Splat**.
-4. Import the resulting `*_blender.ply` into Blender (either directly with a 3DGS add-on or by running the generated `*_import_blender.py` script).
+- **Smart Video Frame Extraction**
+  - Evaluates candidate frames using **Laplacian variance** (sharpness/focus scoring) and **motion-delta filtering**.
+  - Automatically rejects motion-blurred frames and redundant still frames while maintaining even temporal coverage across the video.
+  - Exports a `frame_selection_report.json` with selection statistics.
+- **Automated Camera Tracking (COLMAP SfM)**
+  - Runs SIFT feature extraction, sequential matching (with quadratic overlap for video) or exhaustive matching, and sparse 3D mapping.
+  - Automatically uses GPU acceleration when NVIDIA CUDA is available and falls back cleanly to CPU otherwise.
+- **Cross-GPU 3D Gaussian Splatting (Brush)**
+  - Powered by [Brush](https://github.com/ArthurBrussee/brush) (Rust + WebGPU/`wgpu`), allowing 3DGS training on **NVIDIA, AMD, Intel GPUs, or CPU** without requiring a local CUDA toolkit.
+- **1-Click Windows Tool Setup**
+  - Automatically detects your hardware and downloads the appropriate Windows release binaries for **COLMAP** (`cuda` or `nocuda`) and **Brush** into `tools/`.
+- **Blender HQ Post-Processing & Importer**
+  - Prunes `NaN`/`Inf` splats, ultra-low-opacity floaters, and extreme spatial outliers.
+  - Transforms positions, normals, and **quaternion rotations** from COLMAP coordinates (Y-down, Z-forward) to **Blender coordinates (Z-up, Y-forward)** and centers the splat at `(0, 0, 0)`.
+  - Exports standard binary 3DGS `.ply` files compatible with **Kiri Engine 3DGS Render**, **3DGS Blender Add-on**, and **Jawset Postshot**, plus a standalone `*_import_blender.py` script that imports the colored point cloud into Blender 3.6+/4.x with zero add-ons required.
 
-## Headless CLI Mode
+---
+
+## Requirements
+
+- **OS:** Windows 10 / 11 (x64)
+- **Python:** 3.11+ (tested on Python 3.14)
+- **Package Manager:** [`uv`](https://docs.astral.sh/uv/) (recommended) or `pip`
+- **FFmpeg:** Available on `PATH` (e.g., `winget install Gyan.FFmpeg`)
+- **COLMAP & Brush:** Installed automatically via the **Setup / Download Tools** button in the app (or placed in `tools/`)
+
+---
+
+## Quick Start
+
+### 1. Clone and Run with `uv`
 ```powershell
-.\.venv\Scripts\python.exe main.py --cli --video "C:\path\to\video.mp4" --preset "Balanced (Recommended)"
+git clone https://github.com/m-i-n-h-a-j/Splatter.git
+cd Splatter
+uv run main.py
 ```
+
+Or double-click `launch_splatter.bat` to start the GUI without a console window.
+
+### 2. Setup External Tools
+On first launch, click **Setup / Download Tools** in the top-right corner. Splatter will detect whether you have an NVIDIA CUDA GPU and download the matching `colmap` and `brush` Windows binaries into `tools/`.
+
+### 3. Convert a Video
+1. Click **Browse...** next to **Input Video** and choose an `.mp4`, `.mov`, `.mkv`, `.avi`, or `.webm` file.
+2. Choose a **Quality Preset** (or customize keyframes, resolution, training steps, and SH degree).
+3. Click **Convert to 3D Splat**.
+
+---
+
+## Quality Presets
+
+| Preset | Target Keyframes | Max Resolution | Training Steps | SH Degree | Best For |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **Draft (Fast)** | 40 | 1024 px | 5,000 | 2 | Quick previews, framing checks, CPU/iGPU |
+| **Balanced (Recommended)** | 80 | 1600 px | 15,000 | 3 | Most handheld/orbital videos |
+| **High Quality (Blender HQ)** | 130 | 2048 px | 30,000 | 3 | Maximum detail & dense splats (dedicated GPU) |
+
+---
+
+## Importing into Blender
+
+When conversion finishes, your project folder (`<OutputFolder>/<ProjectName>/`) contains:
+- `<ProjectName>_blender.ply` — Cleaned, Z-up aligned 3D Gaussian Splat.
+- `<ProjectName>_blender_import_blender.py` — Standalone Blender import script.
+
+### Option A: Full Gaussian Splat Rendering (Recommended)
+Use a Blender 3DGS add-on such as **Kiri Engine 3DGS Render** or **3DGS Blender Add-on** and import `<ProjectName>_blender.ply` directly. Because Splatter already aligns the scene to Blender Z-up and prunes floaters, it lands upright at the origin.
+
+### Option B: Built-in Blender Script (No Add-ons Required)
+Run the generated script from the **Copy Blender Command** button in the app, or from PowerShell:
+```powershell
+blender --python "C:\path\to\<ProjectName>_blender_import_blender.py"
+```
+You can also open `<ProjectName>_blender_import_blender.py` in Blender's **Scripting** workspace and click **Run Script**.
+
+---
+
+## Headless CLI Usage
+
+Run conversions without launching the GUI:
+
+```powershell
+uv run main.py --cli --video "C:\path\to\video.mp4" --preset "Balanced (Recommended)"
+```
+
+### CLI Options
+| Flag | Description |
+| :--- | :--- |
+| `--cli` | Run in headless CLI mode |
+| `--video <PATH>` | Path to the input video file |
+| `--output <DIR>` | Output projects directory (default: `~/Documents/SplatterProjects`) |
+| `--name <NAME>` | Project name (defaults to video filename stem) |
+| `--preset <NAME>` | `Draft (Fast)`, `Balanced (Recommended)`, or `High Quality (Blender HQ)` |
+| `--no-z-up` | Keep original COLMAP coordinate frame instead of converting to Blender Z-up |
+| `--no-prune` | Disable floater and spatial outlier pruning |
+
+---
+
+## Tips for Best Results
+
+- **Smooth Orbital Motion:** Walk steadily around the subject in a full 360° loop (and optionally a second pass at a slightly higher angle).
+- **Avoid Motion Blur:** Use good lighting and a faster shutter speed; Splatter's smart frame extractor rejects blurry frames, so sharp source footage yields much cleaner splats.
+- **Static Scene:** Avoid moving people, pets, or swaying foliage in the background.
+- **Overlap:** Aim for 70%+ visual overlap between consecutive views; a 15–45 second video works great.
+
+---
+
+## Project Structure
+
+```text
+Splatter/
+├── main.py                        # GUI & CLI entry point
+├── launch_splatter.bat            # Windows double-click launcher
+├── pyproject.toml                 # Dependencies & project metadata
+├── splatter/
+│   ├── config.py                  # Quality presets & PipelineConfig
+│   ├── pipeline/
+│   │   ├── hardware.py            # Windows GPU/CUDA/CPU/RAM detection
+│   │   ├── tool_manager.py        # COLMAP & Brush discovery/installer
+│   │   ├── smart_frames.py        # Sharpness & motion-aware frame selector
+│   │   ├── sfm.py                 # COLMAP SfM runner
+│   │   ├── trainer.py             # Brush 3DGS CLI wrapper
+│   │   ├── ply_blender.py         # Floater pruning, Z-up alignment & Blender script
+│   │   └── runner.py              # End-to-end pipeline orchestrator
+│   └── ui/
+│       └── app.py                 # CustomTkinter Windows desktop GUI
+└── tests/
+    └── test_splatter.py           # Automated test suite
+```
+
+---
+
+## Running Tests
+
+```powershell
+uv run pytest -v
+```
+
+---
+
+## License
+
+See [LICENSE](LICENSE) for details.
