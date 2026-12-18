@@ -1,4 +1,4 @@
-"""Smart video frame extraction with blur rejection and motion-aware keyframe selection."""
+"""Smart frame extraction from video with blur rejection and motion-aware keyframe selection."""
 
 from __future__ import annotations
 

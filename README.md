@@ -1,4 +1,4 @@
-# Splatter — Smart Video to 3D Gaussian Splat (Windows & Blender)
+# Splatter — Smart Video-to-3D Gaussian Splat Converter (Windows & Blender)
 
 **Splatter** is a Windows desktop application and CLI that converts handheld or orbital video into a **high-quality, Blender-ready 3D Gaussian Splat (`.ply`)**.
 
@@ -8,7 +8,7 @@ It automates the entire photogrammetry-to-3DGS workflow—smart keyframe filteri
 
 ## Features
 
-- **Smart Video Frame Extraction**
+- **Smart Frame Extraction from Video**
   - Evaluates candidate frames using **Laplacian variance** (sharpness/focus scoring) and **motion-delta filtering**.
   - Automatically rejects motion-blurred frames and redundant still frames while maintaining even temporal coverage across the video.
   - Exports a `frame_selection_report.json` with selection statistics.
@@ -31,7 +31,6 @@ It automates the entire photogrammetry-to-3DGS workflow—smart keyframe filteri
 - **OS:** Windows 10 / 11 (x64)
 - **Python:** 3.11+ (tested on Python 3.14)
 - **Package Manager:** [`uv`](https://docs.astral.sh/uv/) (recommended) or `pip`
-- **FFmpeg:** Available on `PATH` (e.g., `winget install Gyan.FFmpeg`)
 - **COLMAP & Brush:** Installed automatically via the **Setup / Download Tools** button in the app (or placed in `tools/`)
 
 ---
@@ -87,7 +86,7 @@ You can also open `<ProjectName>_blender_import_blender.py` in Blender's **Scrip
 
 ## Headless CLI Usage
 
-Run conversions without launching the GUI:
+Run conversions without launching the GUI (`uv run splatter` works in place of `uv run main.py`):
 
 ```powershell
 uv run main.py --cli --video "C:\path\to\video.mp4" --preset "Balanced (Recommended)"
@@ -119,10 +118,11 @@ uv run main.py --cli --video "C:\path\to\video.mp4" --preset "Balanced (Recommen
 
 ```text
 Splatter/
-├── main.py                        # GUI & CLI entry point
+├── main.py                        # Shim for `uv run main.py` (calls splatter.cli)
 ├── launch_splatter.bat            # Windows double-click launcher
 ├── pyproject.toml                 # Dependencies & project metadata
 ├── splatter/
+│   ├── cli.py                     # GUI & CLI entry point (`splatter` command)
 │   ├── config.py                  # Quality presets & PipelineConfig
 │   ├── pipeline/
 │   │   ├── hardware.py            # Windows GPU/CUDA/CPU/RAM detection
@@ -143,7 +143,7 @@ Splatter/
 ## Running Tests
 
 ```powershell
-uv run pytest -v
+uv run --extra dev pytest -v
 ```
 
 ---

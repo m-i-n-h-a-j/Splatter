@@ -33,7 +33,7 @@ class SplatterApp(ctk.CTk):
 
     def __init__(self) -> None:
         super().__init__()
-        self.title("Splatter — Smart Video to 3D Gaussian Splat (Blender HQ)")
+        self.title("Splatter — Smart Video-to-3D Gaussian Splat Converter (Blender HQ)")
         self.geometry("920x780")
         self.minsize(820, 680)
 
@@ -58,7 +58,7 @@ class SplatterApp(ctk.CTk):
 
         title_lbl = ctk.CTkLabel(
             header,
-            text="Splatter — Smart Video to 3D Gaussian Splat",
+            text="Splatter — Smart Video-to-3D Gaussian Splat Converter",
             font=ctk.CTkFont(size=20, weight="bold"),
         )
         title_lbl.grid(row=0, column=0, padx=14, pady=(10, 2), sticky="w")
@@ -297,7 +297,7 @@ class SplatterApp(ctk.CTk):
         tools = discover_tools(self.tools_dir)
         if tools.all_ready:
             self.tool_status_lbl.configure(
-                text="Tools Ready (ffmpeg + colmap + brush)",
+                text="Tools Ready (colmap + brush)",
                 text_color="#34D399",
             )
             self.setup_tools_btn.configure(text="Tools Installed", state="disabled")

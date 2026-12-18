@@ -46,11 +46,6 @@ def run_pipeline(
 
     if not tools.all_ready:
         missing = tools.missing_names()
-        if "ffmpeg" in missing:
-            raise RuntimeError(
-                "ffmpeg was not found on PATH or in tools/. "
-                "Please install ffmpeg (e.g. winget install Gyan.FFmpeg) and retry."
-            )
         if auto_install_tools:
             if log_cb:
                 log_cb(f"Installing missing Windows tools ({', '.join(missing)})...")

@@ -18,19 +18,15 @@ ProgressCallback = Callable[[str, float], None]
 class ToolPaths:
     """Resolved paths to required external executables."""
 
-    ffmpeg: Path | None
-    ffprobe: Path | None
     colmap: Path | None
     brush: Path | None
 
     @property
     def all_ready(self) -> bool:
-        return all(p is not None and p.exists() for p in (self.ffmpeg, self.colmap, self.brush))
+        return all(p is not None and p.exists() for p in (self.colmap, self.brush))
 
     def missing_names(self) -> list[str]:
         missing: list[str] = []
-        if not self.ffmpeg:
-            missing.append("ffmpeg")
         if not self.colmap:
             missing.append("colmap")
         if not self.brush:
@@ -54,11 +50,9 @@ def _find_exe(names: list[str], search_dirs: list[Path]) -> Path | None:
 
 
 def discover_tools(tools_dir: Path) -> ToolPaths:
-    """Find ffmpeg, ffprobe, colmap, and brush on PATH or inside tools_dir."""
+    """Find colmap and brush on PATH or inside tools_dir."""
     search_dirs = [tools_dir]
     return ToolPaths(
-        ffmpeg=_find_exe(["ffmpeg.exe", "ffmpeg"], search_dirs),
-        ffprobe=_find_exe(["ffprobe.exe", "ffprobe"], search_dirs),
         colmap=_find_exe(["colmap.bat", "colmap.exe", "colmap"], search_dirs),
         brush=_find_exe(["brush_app.exe", "brush-app.exe", "brush.exe", "brush-cli.exe"], search_dirs),
     )

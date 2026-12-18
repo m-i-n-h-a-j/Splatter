@@ -124,9 +124,17 @@ def test_hardware_and_presets() -> None:
 
 
 def test_tool_discovery(tmp_path: Path) -> None:
+    (tmp_path / "colmap" / "bin").mkdir(parents=True)
+    (tmp_path / "colmap" / "bin" / "colmap.exe").write_bytes(b"")
+    (tmp_path / "brush").mkdir()
+    (tmp_path / "brush" / "brush_app.exe").write_bytes(b"")
+
     tools = discover_tools(tmp_path)
-    # ffmpeg is installed in the test environment
-    assert tools.ffmpeg is not None and tools.ffmpeg.exists()
+    # PATH takes priority over tools_dir, so only assert that something was found.
+    assert tools.colmap is not None and tools.colmap.exists()
+    assert tools.brush is not None and tools.brush.exists()
+    assert tools.all_ready
+    assert tools.missing_names() == []
 
 
 def test_smart_frame_extraction(tmp_path: Path) -> None:
