@@ -4,6 +4,8 @@
 
 It automates the entire photogrammetry-to-3DGS workflow—smart keyframe filtering, camera tracking, Gaussian splat training, floater cleanup, and Blender Z-up coordinate alignment—behind a dark Windows desktop app that shows each step and a live splat preview while it works.
 
+![Splatter training a splat: the preview fills in while the step tracker shows training in progress](docs/screenshots/gui-training.png)
+
 ---
 
 ## Features
@@ -58,6 +60,8 @@ The tool status in the top-right corner shows whether COLMAP and Brush are ready
 
 The window has two parts: settings on the left and the build on the right.
 
+![A video selected and ready to build, with the High Quality preset suggested for this PC](docs/screenshots/gui-ready.png)
+
 **Left column**
 - **Source video**: the selected file, plus its resolution, frame rate, and length.
 - **Save to** and **Project name**: where the project folder is created.
@@ -71,6 +75,10 @@ The window has two parts: settings on the left and the build on the right.
 - **Status, percentage, and progress bar**, with **Cancel** to stop the current build.
 - **Log**: live output from COLMAP and Brush. Errors are shown in red.
 - **Result bar**: when the build finishes, it shows the `.ply` file name, splat count, and file size, with **Open folder** and **Copy Blender command** buttons.
+
+![A finished build: all four steps checked and the result bar showing the exported .ply](docs/screenshots/gui-done.png)
+
+*Screenshots use sample values (video, hardware, and log lines) to show each state.*
 
 ---
 
