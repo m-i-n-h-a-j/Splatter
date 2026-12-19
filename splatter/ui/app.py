@@ -178,6 +178,7 @@ class SplatterApp(ctk.CTk):
 
         self.bind("<Control-o>", lambda _e: self._browse_video())
         self.bind("<Control-Return>", lambda _e: self._on_start())
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     # ------------------------------------------------------------------ fonts
     def _init_fonts(self) -> None:
@@ -518,7 +519,7 @@ class SplatterApp(ctk.CTk):
         tools = discover_tools(self.tools_dir)
         if tools.all_ready:
             self.tool_dot.configure(text_color=SEAFOAM)
-            self.tool_status_lbl.configure(text="COLMAP and Brush ready")
+            self.tool_status_lbl.configure(text="COLMAP and Brush installed")
             self.setup_tools_btn.pack_forget()
             self.tool_status_lbl.pack_configure(padx=(0, 14))
         else:
@@ -568,6 +569,7 @@ class SplatterApp(ctk.CTk):
         self.busy = busy
         state = "disabled" if busy else "normal"
         self.start_btn.configure(state=state)
+        self.setup_tools_btn.configure(state=state)
         self.video_btn.configure(state=state)
         for card in self.preset_cards.values():
             card.enabled = not busy
@@ -584,8 +586,10 @@ class SplatterApp(ctk.CTk):
 
     # ---------------------------------------------------------------- actions
     def _on_setup_tools(self) -> None:
+        if self.busy:
+            return
+        self.cancel_event.clear()
         self._set_busy(True)
-        self.setup_tools_btn.configure(state="disabled")
         self._log("Checking and installing missing Windows tools (COLMAP & Brush)...")
 
         def _worker() -> None:
@@ -593,12 +597,16 @@ class SplatterApp(ctk.CTk):
                 install_missing_tools(
                     self.tools_dir,
                     has_cuda=self.hw.has_nvidia_cuda,
+                    cancel_event=self.cancel_event,
                     progress_cb=lambda msg, p: self.after(0, lambda m=msg, pct=p: self._set_progress(m, pct)),
                 )
                 self._log("Tool setup complete!")
                 self.after(0, lambda: self._set_progress("Tools installed.", 1.0))
+            except InterruptedError:
+                self.after(0, lambda: self._set_progress("Tool setup cancelled.", 0.0))
             except Exception as exc:
                 self._log(f"ERROR installing tools: {exc}")
+                self.after(0, lambda: self._set_progress("Tool setup failed.", 0.0))
                 self.after(0, lambda e=str(exc): messagebox.showerror("Tool Setup Error", e))
             finally:
                 self.after(0, lambda: (self._set_busy(False), self._refresh_tool_status()))
@@ -656,14 +664,19 @@ class SplatterApp(ctk.CTk):
         self._set_art(0.0, dim=1.0)
         self._log(f"Starting conversion for '{config.video_path.name}' -> project '{project_name}'")
 
-        current = {"stage": 0}
+        current = {"stage": 0, "setup": False}
 
         def _stage_cb(stage: int, msg: str, frac: float) -> None:
             frac = max(0.0, min(1.0, frac))
-            overall = frac * 0.1 if stage == 0 else ((stage - 1) + frac) / 4.0
+            if stage == 0:
+                current["setup"] = True
+            offset = 0.1 if current["setup"] else 0.0
+            overall = frac * offset if stage == 0 else offset + (1 - offset) * ((stage - 1) + frac) / 4
             current["stage"] = stage
 
             def _ui(m=msg, o=overall, s=stage, f=frac) -> None:
+                if s == 4:
+                    self.cancel_btn.configure(state="disabled")
                 self._set_progress(m, o)
                 self.rail.set_state(s)
                 # The art tracks training most closely: that's where splats appear.
@@ -711,7 +724,16 @@ class SplatterApp(ctk.CTk):
 
     def _on_cancel(self) -> None:
         self.cancel_event.set()
+        self.cancel_btn.configure(state="disabled")
         self.stage_lbl.configure(text="Cancelling…")
+
+    def _on_close(self) -> None:
+        if self.busy:
+            self.cancel_event.set()
+            self.withdraw()
+            self.after(100, self._on_close)
+        else:
+            self.destroy()
 
     def _on_success(self, res: PipelineResult) -> None:
         rep = res.blender_report

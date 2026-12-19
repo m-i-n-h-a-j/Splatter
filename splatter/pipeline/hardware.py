@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
 import shutil
 import subprocess
@@ -20,9 +21,10 @@ class HardwareInfo:
 
     @property
     def summary_label(self) -> str:
-        cuda_tag = "CUDA" if self.has_nvidia_cuda else "No CUDA (wgpu/CPU)"
+        cuda_tag = "CUDA" if self.has_nvidia_cuda else "CPU camera tracking"
         vram_tag = f" • {self.vram_mb // 1024}GB VRAM" if self.vram_mb and self.vram_mb >= 1024 else ""
-        return f"{self.gpu_name} ({cuda_tag}{vram_tag}) • {self.ram_gb:.1f}GB RAM"
+        ram_tag = f"{self.ram_gb:.1f}GB RAM" if self.ram_gb else "RAM unknown"
+        return f"{self.gpu_name} ({cuda_tag}{vram_tag}) • {ram_tag}"
 
     @property
     def recommended_preset(self) -> str:
@@ -56,7 +58,7 @@ def _query_nvidia_smi() -> tuple[str, int] | None:
 
 def _query_windows_gpu_and_ram() -> tuple[str, float]:
     gpu_name = "Unknown GPU"
-    ram_gb = 8.0
+    ram_gb = 0.0
     try:
         ps_cmd = (
             "$g = (Get-CimInstance Win32_VideoController | Select-Object -First 1 -ExpandProperty Name); "
@@ -65,6 +67,7 @@ def _query_windows_gpu_and_ram() -> tuple[str, float]:
         )
         out = subprocess.check_output(
             ["powershell", "-NoProfile", "-Command", ps_cmd],
+            stderr=subprocess.DEVNULL,
             text=True,
             timeout=8,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -74,11 +77,16 @@ def _query_windows_gpu_and_ram() -> tuple[str, float]:
             if g.strip():
                 gpu_name = g.strip()
             try:
-                ram_gb = float(r.strip())
+                ram_gb = float(r.strip().replace(",", "."))
             except ValueError:
                 pass
     except Exception:
         pass
+    if ram_gb <= 0 and os.name == "nt":
+        # Some Windows accounts cannot query the CIM provider.
+        kib = ctypes.c_ulonglong()
+        if ctypes.windll.kernel32.GetPhysicallyInstalledSystemMemory(ctypes.byref(kib)):
+            ram_gb = kib.value / (1024 * 1024)
     return gpu_name, ram_gb
 
 
@@ -97,10 +105,9 @@ def detect_hardware() -> HardwareInfo:
             ram_gb=ram_gb,
         )
 
-    has_cuda = "nvidia" in win_gpu.lower() and shutil.which("nvidia-smi") is not None
     return HardwareInfo(
         gpu_name=win_gpu,
-        has_nvidia_cuda=has_cuda,
+        has_nvidia_cuda=False,
         vram_mb=None,
         cpu_threads=cpu_threads,
         ram_gb=ram_gb,

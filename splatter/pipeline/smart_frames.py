@@ -93,16 +93,16 @@ def extract_smart_frames(
     cancel_event: threading.Event | None = None,
 ) -> FrameExtractionReport:
     """Extract sharpest, non-redundant keyframes evenly distributed across the video."""
+    if target_frames < 2:
+        raise ValueError("Camera tracking needs at least two frames.")
     meta = probe_video(video_path)
     if meta.frame_count <= 0:
         raise RuntimeError(f"Video contains no readable frames: {video_path}")
 
     images_dir.mkdir(parents=True, exist_ok=True)
-    for existing in images_dir.glob("frame_*.jpg"):
-        existing.unlink(missing_ok=True)
 
     # Sample ~3x target_frames candidates (capped by total frames)
-    num_candidates = min(meta.frame_count, max(target_frames * 3, target_frames))
+    num_candidates = min(meta.frame_count, target_frames * 3)
     candidate_indices = np.unique(
         np.linspace(0, meta.frame_count - 1, num=num_candidates, dtype=int)
     )
@@ -155,7 +155,6 @@ def extract_smart_frames(
             continue
         # Sort bucket candidates by sharpness descending
         ranked = sorted(bucket, key=lambda i: candidates[i][1], reverse=True)
-        chosen: int | None = None
         for cand_i in ranked:
             frame_idx, score, thumb = candidates[cand_i]
             if score < cutoff_score and len(candidates) > target_frames:
@@ -166,19 +165,13 @@ def extract_smart_frames(
                 if delta < min_motion_delta:
                     rejected_duplicate += 1
                     continue
-            chosen = cand_i
             last_thumb = thumb
             selected_indices.append(frame_idx)
             selected_scores.append(score)
             break
 
-        # If every frame in bucket was filtered but we have very few frames, keep sharpest
-        if chosen is None and len(selected_indices) < max(8, target_frames // 3):
-            best_i = ranked[0]
-            frame_idx, score, thumb = candidates[best_i]
-            last_thumb = thumb
-            selected_indices.append(frame_idx)
-            selected_scores.append(score)
+    if len(selected_indices) < 2:
+        raise RuntimeError("Too few distinct frames. Use a longer video with camera movement.")
 
     # Re-read and save selected full-resolution (or capped) frames
     cap = cv2.VideoCapture(str(video_path))
@@ -192,10 +185,14 @@ def extract_smart_frames(
             cap.set(cv2.CAP_PROP_POS_FRAMES, int(frame_idx))
             ok, frame = cap.read()
             if not ok or frame is None:
-                continue
+                raise RuntimeError(f"Could not read selected frame {frame_idx} from {video_path}")
             resized = _resize_max_edge(frame, max_image_size)
             out_path = images_dir / f"frame_{out_num:04d}.jpg"
-            cv2.imwrite(str(out_path), resized, [int(cv2.IMWRITE_JPEG_QUALITY), 97])
+            # Use Python's Unicode-aware filesystem APIs on Windows.
+            encoded, jpeg = cv2.imencode(".jpg", resized, [int(cv2.IMWRITE_JPEG_QUALITY), 97])
+            if not encoded:
+                raise RuntimeError(f"Could not encode keyframe {out_path}")
+            out_path.write_bytes(jpeg.tobytes())
             saved_paths.append(out_path)
 
             if progress_cb:

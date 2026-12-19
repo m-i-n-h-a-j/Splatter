@@ -18,7 +18,7 @@ It automates the entire photogrammetry-to-3DGS workflow—smart keyframe filteri
   - Runs SIFT feature extraction, sequential matching (with quadratic overlap for video) or exhaustive matching, and sparse 3D mapping.
   - Automatically uses GPU acceleration when NVIDIA CUDA is available and falls back cleanly to CPU otherwise.
 - **Cross-GPU 3D Gaussian Splatting (Brush)**
-  - Powered by [Brush](https://github.com/ArthurBrussee/brush) (Rust + WebGPU/`wgpu`), allowing 3DGS training on **NVIDIA, AMD, Intel GPUs, or CPU** without requiring a local CUDA toolkit.
+  - [Brush](https://github.com/ArthurBrussee/brush) trains splats on compatible NVIDIA, AMD, and Intel GPUs without requiring a local CUDA toolkit.
 - **1-Click Windows Tool Setup**
   - Automatically detects your hardware and downloads the appropriate Windows release binaries for **COLMAP** (`cuda` or `nocuda`) and **Brush** into `tools/`.
 - **Blender HQ Post-Processing & Importer**
@@ -34,6 +34,7 @@ It automates the entire photogrammetry-to-3DGS workflow—smart keyframe filteri
 - **Python:** 3.11+ (tested on Python 3.14)
 - **Package Manager:** [`uv`](https://docs.astral.sh/uv/) (recommended) or `pip`
 - **COLMAP & Brush:** Installed automatically via the **Install tools** button in the app (or placed in `tools/`)
+- **Training:** Brush needs a compatible graphics adapter and driver. COLMAP can track cameras on the CPU. If Brush reports that no adapter is available, check Vulkan support and the GPU driver. The tool status confirms that the executables are present.
 
 ---
 
@@ -86,7 +87,7 @@ The window has two parts: settings on the left and the build on the right.
 
 | Preset | Target Keyframes | Max Resolution | Training Steps | SH Degree | Best For |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Draft (Fast)** | 40 | 1024 px | 5,000 | 2 | Quick previews, framing checks, CPU/iGPU |
+| **Draft (Fast)** | 40 | 1024 px | 5,000 | 2 | Quick previews, framing checks, integrated GPUs |
 | **Balanced (Recommended)** | 80 | 1600 px | 15,000 | 3 | Most handheld/orbital videos |
 | **High Quality (Blender HQ)** | 130 | 2048 px | 30,000 | 3 | Maximum detail & dense splats (dedicated GPU) |
 
@@ -94,7 +95,9 @@ The window has two parts: settings on the left and the build on the right.
 
 ## Importing into Blender
 
-When conversion finishes, your project folder (`<OutputFolder>/<ProjectName>/`) contains:
+Each build creates a fresh project folder under the output directory. If `orbit` already exists, Splatter uses `orbit_2`, then `orbit_3`, and so on. This preserves earlier builds, including partial results from cancelled or failed runs. The log shows the chosen path.
+
+A successful build produces these files in the project folder.
 - `<ProjectName>_blender.ply` — Cleaned, Z-up aligned 3D Gaussian Splat.
 - `<ProjectName>_blender_import_blender.py` — Standalone Blender import script.
 
@@ -124,7 +127,7 @@ uv run main.py --cli --video "C:\path\to\video.mp4" --preset "Balanced (Recommen
 | `--cli` | Run in headless CLI mode |
 | `--video <PATH>` | Path to the input video file |
 | `--output <DIR>` | Output projects directory (default: `~/Documents/SplatterProjects`) |
-| `--name <NAME>` | Project name (defaults to video filename stem) |
+| `--name <NAME>` | A single valid Windows folder name (defaults to video filename stem). Use `--output` for the parent directory. |
 | `--preset <NAME>` | `Draft (Fast)`, `Balanced (Recommended)`, or `High Quality (Blender HQ)` |
 | `--no-z-up` | Keep original COLMAP coordinate frame instead of converting to Blender Z-up |
 | `--no-prune` | Disable floater and spatial outlier pruning |
@@ -152,6 +155,7 @@ Splatter/
 │   ├── config.py                  # Quality presets & PipelineConfig
 │   ├── pipeline/
 │   │   ├── hardware.py            # Windows GPU/CUDA/CPU/RAM detection
+│   │   ├── process.py             # Subprocess logs and cancellation
 │   │   ├── tool_manager.py        # COLMAP & Brush discovery/installer
 │   │   ├── smart_frames.py        # Sharpness & motion-aware frame selector
 │   │   ├── sfm.py                 # COLMAP SfM runner
@@ -172,6 +176,8 @@ Splatter/
 ```powershell
 uv run --extra dev pytest -v
 ```
+
+Tests generate small videos and splat files in temporary folders. They simulate COLMAP and Brush for pipeline tests. To verify the installed tools and graphics driver, run a Draft conversion on a short clip with camera movement.
 
 ---
 

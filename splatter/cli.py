@@ -58,11 +58,18 @@ def main(argv: list[str] | None = None) -> int:
     config.align_blender_z_up = not args.no_z_up
     config.prune_floaters = not args.no_prune
 
-    result = run_pipeline(
-        config=config,
-        stage_cb=lambda stg, msg, pct: print(f"[Stage {stg} | {pct*100:5.1f}%] {msg}"),
-        log_cb=lambda line: print(line),
-    )
+    try:
+        result = run_pipeline(
+            config=config,
+            stage_cb=lambda stg, msg, pct: print(f"[Stage {stg} | {pct*100:5.1f}%] {msg}"),
+            log_cb=print,
+        )
+    except (KeyboardInterrupt, InterruptedError):
+        print("Conversion cancelled.", file=sys.stderr)
+        return 130
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"Conversion failed: {exc}", file=sys.stderr)
+        return 1
     print(f"\nDone! Blender-ready PLY: {result.blender_ply_path}")
     return 0
 

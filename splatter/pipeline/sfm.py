@@ -2,49 +2,15 @@
 
 from __future__ import annotations
 
-import subprocess
 import threading
 from pathlib import Path
 from typing import Callable
 
+from splatter.pipeline.process import run_tool
+
 
 LogCallback = Callable[[str], None]
 ProgressCallback = Callable[[str, float], None]
-
-
-def _run_subcommand(
-    cmd: list[str],
-    cwd: Path,
-    log_cb: LogCallback | None = None,
-    cancel_event: threading.Event | None = None,
-) -> None:
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    proc = subprocess.Popen(
-        cmd,
-        cwd=str(cwd),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        creationflags=creationflags,
-    )
-    try:
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            if cancel_event and cancel_event.is_set():
-                proc.terminate()
-                raise InterruptedError("COLMAP cancelled by user.")
-            cleaned = line.rstrip()
-            if cleaned and log_cb:
-                log_cb(cleaned)
-        ret = proc.wait()
-        if ret != 0:
-            raise RuntimeError(f"Command failed with exit code {ret}: {' '.join(cmd)}")
-    except Exception:
-        if proc.poll() is None:
-            proc.kill()
-        raise
 
 
 def run_colmap_sfm(
@@ -62,20 +28,22 @@ def run_colmap_sfm(
 
     Returns the path to the sparse reconstruction directory (workspace_dir / 'sparse' / '0').
     """
+    workspace_dir = workspace_dir.resolve()
+    images_dir = images_dir.resolve()
     workspace_dir.mkdir(parents=True, exist_ok=True)
     db_path = workspace_dir / "database.db"
     sparse_dir = workspace_dir / "sparse"
     sparse_dir.mkdir(parents=True, exist_ok=True)
 
-    if db_path.exists():
-        db_path.unlink()
+    if db_path.exists() or any(sparse_dir.iterdir()):
+        raise FileExistsError("COLMAP requires a fresh workspace without a database or sparse model.")
 
     gpu_flag = "1" if use_gpu else "0"
     colmap = str(colmap_exe)
 
     if progress_cb:
         progress_cb("COLMAP: Extracting SIFT features...", 0.10)
-    _run_subcommand(
+    run_tool(
         [
             colmap,
             "feature_extractor",
@@ -123,12 +91,12 @@ def run_colmap_sfm(
             gpu_flag,
         ]
 
-    _run_subcommand(matcher_cmd, cwd=workspace_dir, log_cb=log_cb, cancel_event=cancel_event)
+    run_tool(matcher_cmd, cwd=workspace_dir, log_cb=log_cb, cancel_event=cancel_event)
 
     if progress_cb:
         progress_cb("COLMAP: Reconstructing sparse 3D camera poses...", 0.75)
 
-    _run_subcommand(
+    run_tool(
         [
             colmap,
             "mapper",
@@ -145,7 +113,7 @@ def run_colmap_sfm(
     )
 
     model_dir = sparse_dir / "0"
-    if not model_dir.exists() or not any(model_dir.iterdir()):
+    if not all((model_dir / name).is_file() for name in ("cameras.bin", "images.bin", "points3D.bin")):
         raise RuntimeError(
             "COLMAP failed to reconstruct a sparse 3D model. "
             "Try increasing target frames or ensuring the video has smooth camera motion."

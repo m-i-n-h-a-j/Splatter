@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import re
-import subprocess
 import threading
 from pathlib import Path
 from typing import Callable
+
+from splatter.pipeline.process import run_tool
 
 
 LogCallback = Callable[[str], None]
@@ -28,10 +29,11 @@ def train_gaussian_splat(
     cancel_event: threading.Event | None = None,
 ) -> Path:
     """Train a 3D Gaussian Splat from a COLMAP dataset using Brush headless CLI."""
+    dataset_dir = dataset_dir.resolve()
+    export_dir = export_dir.resolve()
     export_dir.mkdir(parents=True, exist_ok=True)
     expected_ply = export_dir / export_filename
-    if expected_ply.exists():
-        expected_ply.unlink()
+    previous = {p: p.stat().st_mtime_ns for p in export_dir.glob("*.ply")}
 
     cmd = [
         str(brush_exe),
@@ -55,51 +57,38 @@ def train_gaussian_splat(
     if progress_cb:
         progress_cb(f"Brush: Starting 3DGS training ({total_steps} steps)...", 0.02)
 
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    proc = subprocess.Popen(
-        cmd,
-        cwd=str(dataset_dir),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        creationflags=creationflags,
-    )
+    adapter_error = False
+
+    def on_line(line: str) -> None:
+        nonlocal adapter_error
+        if "no possible adapter available" in line.lower():
+            adapter_error = True
+        if log_cb:
+            log_cb(line)
+        match = _STEP_RE.search(line)
+        if match and progress_cb:
+            cur, total = map(int, match.groups())
+            pct = max(0.02, min(0.98, cur / max(1, total)))
+            progress_cb(f"Brush: Training step {cur}/{total}", pct)
 
     try:
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            if cancel_event and cancel_event.is_set():
-                proc.terminate()
-                raise InterruptedError("3DGS training cancelled by user.")
-            cleaned = line.rstrip()
-            if not cleaned:
-                continue
-            if log_cb:
-                log_cb(cleaned)
-            m = _STEP_RE.search(cleaned)
-            if m and progress_cb:
-                cur = int(m.group(1))
-                tot = max(1, int(m.group(2)))
-                pct = min(0.98, cur / tot)
-                progress_cb(f"Brush: Training step {cur}/{tot}", pct)
-
-        ret = proc.wait()
-        if ret != 0:
-            raise RuntimeError(f"Brush training failed with exit code {ret}.")
-    except Exception:
-        if proc.poll() is None:
-            proc.kill()
+        run_tool(cmd, dataset_dir, on_line, cancel_event)
+    except RuntimeError as exc:
+        if adapter_error:
+            raise RuntimeError(
+                "Brush could not find a compatible graphics adapter. Check your GPU driver "
+                "and Vulkan support. CPU camera tracking does not provide a training device."
+            ) from exc
         raise
 
-    if not expected_ply.exists():
-        # Fallback: check if brush wrote another .ply in export_dir
-        plys = sorted(export_dir.glob("*.ply"), key=lambda p: p.stat().st_mtime, reverse=True)
-        if plys:
-            expected_ply = plys[0]
-        else:
-            raise RuntimeError(f"Brush finished but no .ply file was found in {export_dir}")
+    exports = [
+        p for p in export_dir.glob("*.ply")
+        if p.is_file() and p.stat().st_size and p.stat().st_mtime_ns != previous.get(p)
+    ]
+    if not exports:
+        raise RuntimeError(f"Brush finished without writing a new .ply file in {export_dir}")
+    if expected_ply not in exports:
+        expected_ply = max(exports, key=lambda p: p.stat().st_mtime_ns)
 
     if progress_cb:
         progress_cb("Brush: 3DGS training complete.", 1.0)

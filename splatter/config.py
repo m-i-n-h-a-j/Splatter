@@ -24,7 +24,7 @@ class QualityPreset:
 PRESETS: dict[str, QualityPreset] = {
     "Draft (Fast)": QualityPreset(
         name="Draft (Fast)",
-        description="Quick preview (~40 frames, 1024px, 5k steps). Best for testing framing or CPU/iGPU.",
+        description="Quick preview (~40 frames, 1024px, 5k steps). Best for testing framing or integrated GPUs.",
         target_frames=40,
         max_image_size=1024,
         training_steps=5000,

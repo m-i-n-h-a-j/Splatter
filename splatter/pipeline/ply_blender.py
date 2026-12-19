@@ -54,7 +54,7 @@ import struct
 from pathlib import Path
 import bpy
 
-PLY_PATH = Path(r"{ply_posix}")
+PLY_PATH = Path({ply_posix!r})
 SH_C0 = 0.28209479177387814
 
 
@@ -62,7 +62,10 @@ def read_3dgs_ply(filepath: Path):
     with open(filepath, "rb") as f:
         header_lines = []
         while True:
-            line = f.readline().decode("ascii", errors="strict").strip()
+            raw_line = f.readline()
+            if not raw_line:
+                raise ValueError("Incomplete PLY header")
+            line = raw_line.decode("ascii", errors="strict").strip()
             header_lines.append(line)
             if line == "end_header":
                 break
@@ -105,6 +108,8 @@ def read_3dgs_ply(filepath: Path):
         verts = []
         colors = []
         raw = f.read(vertex_count * stride)
+        if len(raw) != vertex_count * stride:
+            raise ValueError("Incomplete PLY vertex data")
         for offset in range(0, len(raw), stride):
             vals = struct.unpack_from(fmt, raw, offset)
             verts.append((vals[idx_x], vals[idx_y], vals[idx_z]))
@@ -162,6 +167,8 @@ def postprocess_ply_for_blender(
 
     if initial_count == 0:
         raise ValueError(f"PLY file contains 0 vertices: {input_ply}")
+    if not {"x", "y", "z"}.issubset(names):
+        raise ValueError(f"PLY vertices must contain x, y and z coordinates: {input_ply}")
 
     mask = np.ones(initial_count, dtype=bool)
 
@@ -177,7 +184,7 @@ def postprocess_ply_for_blender(
             alpha = _sigmoid(vdata["opacity"].astype(np.float64))
             mask &= alpha >= float(min_opacity)
 
-        if all(k in names for k in ("x", "y", "z")) and np.sum(mask) > 16:
+        if np.count_nonzero(mask) > 16:
             pts = np.stack(
                 [vdata["x"][mask], vdata["y"][mask], vdata["z"][mask]], axis=1
             ).astype(np.float64)
@@ -190,33 +197,25 @@ def postprocess_ply_for_blender(
             med_dist = float(np.median(dists))
             max_dist = med_dist + max(1e-4, float(outlier_std_factor) * std)
 
-            full_pts = np.stack([vdata["x"], vdata["y"], vdata["z"]], axis=1).astype(np.float64)
-            full_dists = np.linalg.norm(full_pts - med, axis=1)
-            mask &= full_dists <= max_dist
+            # Distances correspond only to finite vertices that passed the opacity check.
+            mask[mask] = dists <= max_dist
+            del pts, dists, core
 
-    filtered = np.array(vdata[mask], copy=True)
+    filtered = vdata[mask]
     final_count = len(filtered)
     if final_count == 0:
-        # Fallback if pruning was too aggressive
-        filtered = np.array(vdata, copy=True)
-        final_count = len(filtered)
+        raise ValueError("No valid splats remain after filtering. Check the input and opacity threshold.")
 
     # 3. Coordinate alignment: COLMAP (Y-down, Z-forward) -> Blender (Z-up, Y-forward)
     # Rotation -90 deg around X: x' = x, y' = z, z' = -y
-    if align_z_up and all(k in names for k in ("x", "y", "z")):
-        x = filtered["x"].copy()
+    if align_z_up:
         y = filtered["y"].copy()
-        z = filtered["z"].copy()
-        filtered["x"] = x
-        filtered["y"] = z
+        filtered["y"] = filtered["z"]
         filtered["z"] = -y
 
         if all(k in names for k in ("nx", "ny", "nz")):
-            nx = filtered["nx"].copy()
             ny = filtered["ny"].copy()
-            nz = filtered["nz"].copy()
-            filtered["nx"] = nx
-            filtered["ny"] = nz
+            filtered["ny"] = filtered["nz"]
             filtered["nz"] = -ny
 
         if all(k in names for k in ("rot_0", "rot_1", "rot_2", "rot_3")):
@@ -238,7 +237,7 @@ def postprocess_ply_for_blender(
             filtered["rot_3"] = q_new[:, 3]
 
     # 4. Center at origin using median position
-    if center_at_origin and all(k in names for k in ("x", "y", "z")):
+    if center_at_origin:
         cx = float(np.median(filtered["x"]))
         cy = float(np.median(filtered["y"]))
         cz = float(np.median(filtered["z"]))

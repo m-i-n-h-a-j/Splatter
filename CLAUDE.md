@@ -35,7 +35,7 @@ The pipeline turns a video into a Blender-ready 3D Gaussian Splat `.ply` in four
 ### Conventions that span modules
 
 - **Callbacks, not printing**: every stage takes `progress_cb(msg, frac)` and/or `log_cb(line)`. `runner` wraps progress into `stage_cb(stage_idx, msg, frac)`, where stage 0 is tool install and stages 1–4 are the pipeline. The GUI maps those onto one progress bar.
-- **Cancellation**: a shared `threading.Event` is checked inside subprocess stdout loops and frame loops. When it is set, the stage raises `InterruptedError`, which the GUI treats as a cancel rather than an error.
+- **Cancellation** uses a shared `threading.Event` during tool installation, frame extraction and subprocess execution. `process.py` reads tool output on a separate thread so cancellation works during silent operations. The GUI handles `InterruptedError` as cancellation.
 - **Subprocesses** use `CREATE_NO_WINDOW` and merge stderr into stdout, so every tool's output streams to `log_cb`.
 - **GUI threading**: `run_pipeline` runs on a daemon worker thread, and all widget updates go through `self.after(0, ...)`. Keep it that way when adding UI feedback.
 - **Configuration**: `config.py`'s `PRESETS` (`QualityPreset`, frozen) seed a mutable `PipelineConfig` through `from_preset`. The CLI and GUI then override individual fields. The preset names are user-facing strings and also serve as CLI `--preset` choices, so renaming a preset breaks the CLI.
@@ -43,4 +43,4 @@ The pipeline turns a video into a Blender-ready 3D Gaussian Splat `.ply` in four
 
 ## Tests
 
-`tests/test_splatter.py` creates a synthetic video and a synthetic 3DGS PLY to test hardware and preset detection, tool discovery, frame extraction and PLY post-processing. COLMAP and Brush are never called, so the SfM, training and end-to-end paths have no automated coverage.
+`tests/test_splatter.py` uses synthetic videos and PLY files. Pipeline tests simulate COLMAP and Brush, so verify real camera tracking and training with a Draft conversion on compatible hardware.

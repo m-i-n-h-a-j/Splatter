@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import re
 import threading
 from dataclasses import dataclass
+from itertools import count
 from pathlib import Path
 from typing import Callable
 
 from splatter.config import PipelineConfig
 from splatter.pipeline.hardware import HardwareInfo, detect_hardware
 from splatter.pipeline.ply_blender import PlyPostprocessReport, postprocess_ply_for_blender
+from splatter.pipeline.process import check_cancelled
 from splatter.pipeline.sfm import run_colmap_sfm
 from splatter.pipeline.smart_frames import FrameExtractionReport, extract_smart_frames
 from splatter.pipeline.tool_manager import ToolPaths, discover_tools, install_missing_tools
@@ -32,6 +35,30 @@ class PipelineResult:
     blender_report: PlyPostprocessReport
 
 
+def _validate_project_name(name: str) -> None:
+    # A project name is used both as a directory and as a filename stem.
+    if (
+        not name.strip()
+        or name.endswith((" ", "."))
+        or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
+        or re.fullmatch(r"CON|PRN|AUX|NUL|(?:COM|LPT)[1-9]", name.split(".")[0].rstrip(), re.I)
+    ):
+        raise ValueError("Use a valid Windows project name without a drive or directory path.")
+
+
+def _create_project_dir(output_dir: Path, name: str) -> Path:
+    """Reserve a fresh workspace so retries cannot mix old and new artifacts."""
+    root = output_dir.expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    for index in count(1):
+        project = root / (name if index == 1 else f"{name}_{index}")
+        try:
+            project.mkdir()
+            return project
+        except FileExistsError:
+            continue
+
+
 def run_pipeline(
     config: PipelineConfig,
     stage_cb: StageCallback | None = None,
@@ -41,6 +68,10 @@ def run_pipeline(
     hardware: HardwareInfo | None = None,
 ) -> PipelineResult:
     """Execute the full Video-to-Blender-3DGS pipeline."""
+    check_cancelled(cancel_event)
+    _validate_project_name(config.project_name)
+    if not config.video_path.is_file():
+        raise FileNotFoundError(f"Input video not found: {config.video_path}")
     hw = hardware or detect_hardware()
     tools: ToolPaths = discover_tools(config.tools_dir)
 
@@ -53,13 +84,17 @@ def run_pipeline(
                 config.tools_dir,
                 has_cuda=hw.has_nvidia_cuda,
                 progress_cb=(lambda msg, p: stage_cb(0, msg, p)) if stage_cb else None,
+                cancel_event=cancel_event,
             )
         else:
             raise RuntimeError(f"Missing required tools: {', '.join(missing)}")
 
     assert tools.colmap is not None and tools.brush is not None
 
-    project_dir = config.output_dir / config.project_name
+    check_cancelled(cancel_event)
+    project_dir = _create_project_dir(config.output_dir, config.project_name)
+    if log_cb:
+        log_cb(f"Project folder: {project_dir}")
     images_dir = project_dir / "images"
     raw_export_dir = project_dir / "raw_splat"
     blender_ply_path = project_dir / f"{config.project_name}_blender.ply"
@@ -117,8 +152,9 @@ def run_pipeline(
     )
 
     # Stage 4: Blender HQ PLY Post-processing
+    check_cancelled(cancel_event)
     if stage_cb:
-        stage_cb(4, "Blender HQ Export: Pruning floaters & aligning Z-Up...", 0.3)
+        stage_cb(4, "Preparing Blender export...", 0.3)
     blender_report = postprocess_ply_for_blender(
         input_ply=raw_ply_path,
         output_ply=blender_ply_path,
